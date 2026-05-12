@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tripwire — Personal Data Exposure Radar</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --bg-elev: #131316;
+    --bg-card: #1a1a1f;
+    --border: #26262c;
+    --border-strong: #3a3a44;
+    --ink: #f0eee8;
+    --ink-dim: #9a9690;
+    --ink-faint: #5a5750;
+    --accent: #ff5a36;
+    --accent-dim: #c44320;
+    --warn: #ffb84d;
+    --safe: #4ade80;
+    --high: #ff5a36;
+    --med: #ffb84d;
+    --low: #4ade80;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--ink); font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
+
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: 0.05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='0.9'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Scanline effect */
+  .scanline { position: fixed; inset: 0; pointer-events: none; z-index: 99; opacity: 0.4; background: repeating-linear-gradient(0deg, transparent 0px, transparent 3px, rgba(255,90,54,0.02) 3px, rgba(255,90,54,0.02) 4px); }
+
+  header {
+    padding: 1.5rem 3rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .logo-mark {
+    width: 40px;
+    height: 40px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .logo-mark::before {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(0.6); opacity: 0.5; }
+  }
+  .logo-text {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    line-height: 1;
+  }
+  .logo-text span { color: var(--accent); }
+  .logo-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    margin-top: 4px;
+  }
+  .status {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+  }
+  .status .live { color: var(--safe); }
+
+  .hero {
+    padding: 4rem 3rem 3rem;
+    max-width: 900px;
+  }
+  .hero h1 {
+    font-family: 'Fraunces', serif;
+    font-size: clamp(2.5rem, 5vw, 4rem);
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    margin-bottom: 1.5rem;
+  }
+  .hero h1 em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .hero p {
+    font-size: 17px;
+    color: var(--ink-dim);
+    line-height: 1.6;
+    max-width: 600px;
+    margin-bottom: 2rem;
+  }
+  .hero .tagline {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+    margin-bottom: 1rem;
+  }
+
+  /* Scan form */
+  .scan-section {
+    padding: 0 3rem 4rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .scan-form {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 2rem;
+    max-width: 700px;
+    border-radius: 4px;
+  }
+  .scan-form h2 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    margin-bottom: 1.5rem;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 1.5rem;
+  }
+  .form-grid .full { grid-column: 1 / -1; }
+  .form-field label {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    margin-bottom: 6px;
+  }
+  .form-field input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    padding: 12px 14px;
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    border-radius: 2px;
+    transition: border-color 0.15s;
+  }
+  .form-field input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .scan-btn {
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    padding: 14px 28px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+    width: 100%;
+  }
+  .scan-btn:hover { background: var(--accent-dim); transform: translateY(-1px); }
+  .scan-btn:disabled { background: var(--border-strong); color: var(--ink-faint); cursor: not-allowed; transform: none; }
+  .disclaimer {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    margin-top: 12px;
+    line-height: 1.6;
+  }
+
+  /* Scanning animation */
+  .scanning {
+    display: none;
+    padding: 2rem;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    max-width: 700px;
+    margin-top: 1.5rem;
+    border-radius: 4px;
+  }
+  .scanning.active { display: block; }
+  .scan-log {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-dim);
+    line-height: 1.8;
+    height: 180px;
+    overflow: hidden;
+    position: relative;
+  }
+  .scan-log::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 60px;
+    background: linear-gradient(transparent, var(--bg-elev));
+  }
+  .scan-log .ok { color: var(--safe); }
+  .scan-log .hit { color: var(--accent); }
+  .scan-log .info { color: var(--ink-dim); }
+  .progress-bar {
+    height: 2px;
+    background: var(--border);
+    margin-top: 1rem;
+    border-radius: 1px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.3s;
+  }
+
+  /* Results */
+  .results {
+    display: none;
+    padding: 3rem;
+  }
+  .results.active { display: block; }
+  .results-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .results-title {
+    font-family: 'Fraunces', serif;
+    font-size: 2rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .results-title em { color: var(--accent); font-style: italic; }
+  .results-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    text-align: right;
+    line-height: 1.7;
+  }
+
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 3rem;
+  }
+  .stat-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 1.25rem;
+    border-radius: 3px;
+  }
+  .stat-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    margin-bottom: 8px;
+  }
+  .stat-value {
+    font-family: 'Fraunces', serif;
+    font-size: 28px;
+    font-weight: 500;
+  }
+  .stat-card.high .stat-value { color: var(--high); }
+  .stat-card.med .stat-value { color: var(--med); }
+  .stat-card.low .stat-value { color: var(--low); }
+  .stat-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    margin-top: 4px;
+  }
+
+  /* Two column layout */
+  .results-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+    margin-bottom: 3rem;
+  }
+
+  .panel {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .panel-header h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+  }
+  .panel-header .badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--accent);
+    background: rgba(255,90,54,0.1);
+    padding: 3px 8px;
+    border-radius: 2px;
+  }
+
+  /* Graph */
+  .graph-container {
+    height: 420px;
+    min-height: 420px;
+    position: relative;
+    width: 100%;
+  }
+  #graph { width: 100%; height: 100%; display: block; }
+
+  /* Exposures list */
+  .exposures {
+    max-height: 420px;
+    overflow-y: auto;
+  }
+  .exposures::-webkit-scrollbar { width: 6px; }
+  .exposures::-webkit-scrollbar-track { background: var(--bg-elev); }
+  .exposures::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+
+  .exposure {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .exposure:hover { background: var(--bg-card); }
+  .exposure:last-child { border-bottom: none; }
+  .exposure-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 6px;
+    gap: 12px;
+  }
+  .exposure-source {
+    font-family: 'Fraunces', serif;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .risk-pill {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .risk-pill.high { background: rgba(255,90,54,0.15); color: var(--high); border: 1px solid rgba(255,90,54,0.3); }
+  .risk-pill.med { background: rgba(255,184,77,0.15); color: var(--med); border: 1px solid rgba(255,184,77,0.3); }
+  .risk-pill.low { background: rgba(74,222,128,0.15); color: var(--low); border: 1px solid rgba(74,222,128,0.3); }
+  .exposure-attrs {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-dim);
+    margin-bottom: 8px;
+  }
+  .exposure-reasoning {
+    font-size: 12px;
+    color: var(--ink-dim);
+    line-height: 1.5;
+    margin-bottom: 10px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border-strong);
+  }
+  .exposure-reasoning .ai-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .action-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .action-btn {
+    flex: 1;
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    color: var(--ink-dim);
+    padding: 7px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+  }
+  .action-btn:hover { color: var(--ink); border-color: var(--accent); }
+  .action-btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .action-btn.primary:hover { background: var(--accent-dim); }
+  .action-btn.done { background: var(--safe); color: var(--bg); border-color: var(--safe); pointer-events: none; }
+
+  /* Honest section about what AI misses */
+  .honesty {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--warn);
+    padding: 1.5rem 2rem;
+    margin-bottom: 3rem;
+    border-radius: 4px;
+  }
+  .honesty h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--warn);
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    margin-bottom: 1rem;
+  }
+  .honesty p {
+    color: var(--ink-dim);
+    line-height: 1.7;
+    font-size: 14px;
+    margin-bottom: 0.75rem;
+  }
+  .honesty p:last-child { margin-bottom: 0; }
+  .honesty strong { color: var(--ink); font-weight: 500; }
+
+  /* AI Factory breakdown */
+  .factory {
+    padding: 3rem;
+    background: var(--bg-elev);
+    border-top: 1px solid var(--border);
+  }
+  .factory h2 {
+    font-family: 'Fraunces', serif;
+    font-size: 2rem;
+    font-weight: 500;
+    margin-bottom: 0.5rem;
+    letter-spacing: -0.02em;
+  }
+  .factory .sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    margin-bottom: 2rem;
+  }
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+  }
+  .stage {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 1.25rem;
+    border-radius: 3px;
+    position: relative;
+  }
+  .stage::after {
+    content: '→';
+    position: absolute;
+    right: -16px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+  }
+  .stage:last-child::after { display: none; }
+  .stage-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    margin-bottom: 8px;
+  }
+  .stage-name {
+    font-family: 'Fraunces', serif;
+    font-size: 18px;
+    font-weight: 500;
+    margin-bottom: 8px;
+  }
+  .stage-desc {
+    font-size: 12px;
+    color: var(--ink-dim);
+    line-height: 1.5;
+  }
+
+  footer {
+    padding: 2rem 3rem;
+    border-top: 1px solid var(--border);
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+  }
+
+  /* SVG graph */
+  .node-circle { cursor: pointer; }
+  .node-label { font-family: 'Inter', sans-serif; font-size: 10px; pointer-events: none; text-anchor: middle; fill: var(--ink); }
+  .node-label.attr { font-size: 9px; fill: var(--ink-dim); }
+  .link { stroke: var(--border-strong); stroke-width: 1; }
+  .link.danger { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3,2; }
+
+  @media (max-width: 900px) {
+    header, .hero, .scan-section, .results, .factory, footer { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .results-body { grid-template-columns: 1fr; }
+    .summary-grid { grid-template-columns: repeat(2, 1fr); }
+    .form-grid { grid-template-columns: 1fr; }
+    .stages { grid-template-columns: 1fr; }
+    .stage::after { content: '↓'; right: 50%; top: auto; bottom: -16px; transform: translateX(50%); }
+  }
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<div class="scanline"></div>
+
+<header>
+  <div class="logo">
+    <div class="logo-mark"></div>
+    <div>
+      <div class="logo-text">TRIP<span>WIRE</span></div>
+      <div class="logo-sub">Personal data exposure radar</div>
+    </div>
+  </div>
+  <div class="status">SYS · <span class="live">ONLINE</span> · 247 brokers monitored</div>
+</header>
+
+<section class="hero">
+  <div class="tagline">A prototype · MIS 432</div>
+  <h1>You're <em>exposed</em>. You just can't see where.</h1>
+  <p>Hundreds of data brokers buy, sell, and index your personal information — your home address, phone, employer, family members, breached passwords. Tripwire's AI scores every exposure by how dangerous it actually is and tells you which ones to remove first.</p>
+</section>
+
+<section class="scan-section">
+  <div class="scan-form">
+    <h2>Run a scan · prototype demo</h2>
+    <div class="form-grid">
+      <div class="form-field">
+        <label>Full name</label>
+        <input type="text" id="in-name" placeholder="Maya Chen" value="Maya Chen">
+      </div>
+      <div class="form-field">
+        <label>Email</label>
+        <input type="email" id="in-email" placeholder="maya@example.com" value="maya.chen@gmail.com">
+      </div>
+      <div class="form-field">
+        <label>Phone</label>
+        <input type="tel" id="in-phone" placeholder="(206) 555-0142" value="(206) 555-0142">
+      </div>
+      <div class="form-field">
+        <label>City</label>
+        <input type="text" id="in-city" placeholder="Seattle, WA" value="Seattle, WA">
+      </div>
+    </div>
+    <button class="scan-btn" id="scan-btn">▶ Scan my exposure</button>
+    <div class="disclaimer">Demo: this prototype uses synthetic data and a simulated knowledge graph. No real scan is performed — your inputs are not transmitted anywhere.</div>
+  </div>
+
+  <div class="scanning" id="scanning">
+    <div class="scan-log" id="scan-log"></div>
+    <div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
+  </div>
+</section>
+
+<section class="results" id="results">
+  <div class="results-header">
+    <div>
+      <div class="results-title">Exposure <em>report</em></div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--ink-faint); margin-top: 6px;" id="report-meta"></div>
+    </div>
+    <div class="results-meta">
+      Scan ID · <span id="scan-id"></span><br>
+      Generated · <span id="scan-time"></span><br>
+      Sources checked · 247
+    </div>
+  </div>
+
+  <div class="summary-grid">
+    <div class="stat-card high">
+      <div class="stat-label">High risk</div>
+      <div class="stat-value" id="stat-high">0</div>
+      <div class="stat-sub">act this week</div>
+    </div>
+    <div class="stat-card med">
+      <div class="stat-label">Medium risk</div>
+      <div class="stat-value" id="stat-med">0</div>
+      <div class="stat-sub">review monthly</div>
+    </div>
+    <div class="stat-card low">
+      <div class="stat-label">Low risk</div>
+      <div class="stat-value" id="stat-low">0</div>
+      <div class="stat-sub">cosmetic only</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Doxxing risk</div>
+      <div class="stat-value" id="stat-dox">0%</div>
+      <div class="stat-sub">attribute combo score</div>
+    </div>
+  </div>
+
+  <div class="results-body">
+    <div class="panel">
+      <div class="panel-header">
+        <h3>Exposure knowledge graph</h3>
+        <span class="badge">drag · zoom</span>
+      </div>
+      <div class="graph-container">
+        <svg id="graph"></svg>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h3>Ranked exposures</h3>
+        <span class="badge" id="exposure-count">0 found</span>
+      </div>
+      <div class="exposures" id="exposures"></div>
+    </div>
+  </div>
+
+  <div class="honesty">
+    <h3>⚠ What this AI cannot see</h3>
+    <p>Tripwire scores exposures based on a <strong>knowledge graph of known data sources</strong>. The model is most accurate for the brokers and breaches it knows about, and least accurate for the long tail: dark-web forums, small regional brokers, leaks not yet indexed, and combinations of attributes the model hasn't been trained to recognize as dangerous.</p>
+    <p>A <strong>low-risk score does not mean you're safe</strong> — it means this system didn't find evidence of high risk. The model can score the visible exposures but cannot tell you about the ones it hasn't seen, which is why every removal action stays in your hands (<strong>human-in-the-loop</strong>) and why this prototype will never auto-act on your behalf.</p>
+  </div>
+</section>
+
+<section class="factory">
+  <h2>How Tripwire <em>actually works</em></h2>
+  <div class="sub">The AI Factory · data → model → prediction → decision → value</div>
+  <div class="stages">
+    <div class="stage">
+      <div class="stage-num">01 · Data</div>
+      <div class="stage-name">Sources</div>
+      <div class="stage-desc">247 data brokers, HaveIBeenPwned breach feeds, public records APIs — organized as a knowledge graph linking you to attributes to sources.</div>
+    </div>
+    <div class="stage">
+      <div class="stage-num">02 · Model</div>
+      <div class="stage-name">Graph NN</div>
+      <div class="stage-desc">A graph neural network scores how dangerous each combination of leaked attributes is — trained on labeled doxxing, SIM-swap, and fraud cases.</div>
+    </div>
+    <div class="stage">
+      <div class="stage-num">03 · Prediction</div>
+      <div class="stage-name">Risk score</div>
+      <div class="stage-desc">Each exposure gets a 0–100 risk score plus a category (financial fraud, physical safety, reputational), with a plain-English explanation of why.</div>
+    </div>
+    <div class="stage">
+      <div class="stage-num">04 · Decision</div>
+      <div class="stage-name">You approve</div>
+      <div class="stage-desc">The model ranks. You decide. One-click removal requests are pre-filled but never sent without your approval.</div>
+    </div>
+    <div class="stage">
+      <div class="stage-num">05 · Value</div>
+      <div class="stage-name">Smaller attack surface</div>
+      <div class="stage-desc">Real attack surface shrinks in a Saturday morning instead of $250/year for an opaque service. Every removal feeds back into the model.</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Tripwire · prototype build · MIS 432 · The AI suggests · you decide
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script>
+// Simulated exposure database — what the AI "knows about"
+const exposureTemplates = [
+  { source: "Spokeo", attrs: ["full_name", "home_address", "phone", "relatives"], baseRisk: 88, credibility: 0.95, category: "physical safety", reasoning: "Spokeo aggregates your home address with phone and named relatives — this is the textbook doxxing kit. The combination scores high because each attribute reinforces the others' precision." },
+  { source: "BeenVerified", attrs: ["full_name", "home_address", "phone", "employer"], baseRisk: 85, credibility: 0.93, category: "physical safety", reasoning: "Address + employer is the highest-value pairing for stalking and workplace harassment. The graph weights this combination heavily." },
+  { source: "WhitePages", attrs: ["full_name", "phone", "home_address"], baseRisk: 78, credibility: 0.90, category: "physical safety", reasoning: "WhitePages is one of the most-indexed sources for reverse phone lookups — your number is queryable by anyone." },
+  { source: "Have I Been Pwned · LinkedIn 2021", attrs: ["email", "password_hash", "employer"], baseRisk: 82, credibility: 0.98, category: "financial fraud", reasoning: "Your LinkedIn breach data includes hashed credentials and employer info — high risk for credential stuffing on other accounts if password is reused." },
+  { source: "Have I Been Pwned · Dropbox 2012", attrs: ["email", "password_hash"], baseRisk: 45, credibility: 0.98, category: "financial fraud", reasoning: "Older breach with hashed passwords. Risk depends on whether you've reused that password elsewhere — medium severity unless rotated." },
+  { source: "TruePeopleSearch", attrs: ["full_name", "home_address", "age", "relatives"], baseRisk: 80, credibility: 0.88, category: "physical safety", reasoning: "Free public-facing broker — zero friction for any attacker. Listed alongside named relatives, which amplifies social engineering risk." },
+  { source: "Radaris", attrs: ["full_name", "home_address", "phone", "email"], baseRisk: 75, credibility: 0.85, category: "physical safety", reasoning: "Cross-references all four core attributes in one record — a single page contains enough for impersonation or doxxing." },
+  { source: "MyLife", attrs: ["full_name", "age", "city", "relatives"], baseRisk: 52, credibility: 0.80, category: "reputational", reasoning: "Public profile but no precise address — medium risk, primarily reputational. Often shows fabricated 'reputation scores'." },
+  { source: "Intelius", attrs: ["full_name", "home_address", "phone"], baseRisk: 72, credibility: 0.87, category: "physical safety", reasoning: "Paid broker, but address + phone combination is still high-value for any motivated attacker willing to pay $5." },
+  { source: "Voter registration · WA state", attrs: ["full_name", "home_address", "birthdate"], baseRisk: 60, credibility: 1.0, category: "identity theft", reasoning: "Public record by law, but the birthdate + address combination is a partial identity-theft starter kit. Cannot be removed but worth knowing." },
+  { source: "Old Reddit username · mayachen42", attrs: ["username", "email_partial", "posting_history"], baseRisk: 28, credibility: 0.70, category: "reputational", reasoning: "Low-risk cosmetic exposure. Username can be linked to email but no PII directly leaked. Optional cleanup." },
+  { source: "GitHub commit email leak", attrs: ["email", "employer"], baseRisk: 35, credibility: 0.85, category: "reputational", reasoning: "Email exposed in old commit history. Allows targeted phishing but no direct fraud vector." }
+];
+
+let scanResults = [];
+
+function startScan() {
+  const btn = document.getElementById('scan-btn');
+  btn.disabled = true;
+  btn.textContent = '◌ Scanning…';
+  document.getElementById('scanning').classList.add('active');
+  document.getElementById('results').classList.remove('active');
+
+  const log = document.getElementById('scan-log');
+  const progress = document.getElementById('progress');
+  log.innerHTML = '';
+
+  const messages = [
+    { txt: '> initializing knowledge graph...', cls: 'info', delay: 200 },
+    { txt: '> connecting to 247 data sources', cls: 'info', delay: 300 },
+    { txt: '✓ Spokeo · scanning', cls: 'info', delay: 400 },
+    { txt: '⚠ Spokeo · match found · address + phone + relatives', cls: 'hit', delay: 500 },
+    { txt: '✓ BeenVerified · scanning', cls: 'info', delay: 300 },
+    { txt: '⚠ BeenVerified · match found · address + employer', cls: 'hit', delay: 400 },
+    { txt: '✓ Have I Been Pwned · checking 12B breach records', cls: 'info', delay: 500 },
+    { txt: '⚠ Found in LinkedIn 2021 breach', cls: 'hit', delay: 400 },
+    { txt: '⚠ Found in Dropbox 2012 breach', cls: 'hit', delay: 300 },
+    { txt: '✓ WhitePages · match found', cls: 'hit', delay: 300 },
+    { txt: '✓ TruePeopleSearch · match found', cls: 'hit', delay: 300 },
+    { txt: '✓ Radaris · match found', cls: 'hit', delay: 300 },
+    { txt: '✓ MyLife · match found', cls: 'hit', delay: 300 },
+    { txt: '✓ Intelius · match found', cls: 'hit', delay: 300 },
+    { txt: '✓ Voter records · public record found', cls: 'hit', delay: 300 },
+    { txt: '✓ scanning username databases...', cls: 'info', delay: 300 },
+    { txt: '✓ scanning GitHub commit history...', cls: 'info', delay: 300 },
+    { txt: '> running graph neural network · scoring combinations', cls: 'info', delay: 400 },
+    { txt: '> attribute clustering complete', cls: 'info', delay: 300 },
+    { txt: '> doxxing-risk subgraph identified', cls: 'hit', delay: 400 },
+    { txt: '✓ scan complete · 12 exposures · ranking by risk', cls: 'ok', delay: 500 }
+  ];
+
+  let total = messages.reduce((sum, m) => sum + m.delay, 0);
+  let elapsed = 0;
+
+  messages.forEach((m, i) => {
+    setTimeout(() => {
+      const line = document.createElement('div');
+      line.className = m.cls;
+      line.textContent = m.txt;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+      elapsed += m.delay;
+      progress.style.width = ((elapsed / total) * 100) + '%';
+      if (i === messages.length - 1) {
+        setTimeout(() => {
+          document.getElementById('scanning').classList.remove('active');
+          showResults();
+          btn.disabled = false;
+          btn.textContent = '▶ Run another scan';
+        }, 600);
+      }
+    }, elapsed + m.delay);
+  });
+}
+
+function showResults() {
+  // Score every exposure
+  scanResults = exposureTemplates.map(e => {
+    // Tripwire scoring: base risk × credibility, adjusted by attribute density
+    const score = Math.round(e.baseRisk * e.credibility);
+    let level = 'low';
+    if (score >= 70) level = 'high';
+    else if (score >= 45) level = 'med';
+    return { ...e, score, level, removed: false };
+  }).sort((a, b) => b.score - a.score);
+
+  // Summary stats
+  const high = scanResults.filter(e => e.level === 'high').length;
+  const med = scanResults.filter(e => e.level === 'med').length;
+  const low = scanResults.filter(e => e.level === 'low').length;
+  document.getElementById('stat-high').textContent = high;
+  document.getElementById('stat-med').textContent = med;
+  document.getElementById('stat-low').textContent = low;
+
+  // Doxxing risk = max risk of physical-safety category
+  const doxRisk = Math.max(...scanResults.filter(e => e.category === 'physical safety').map(e => e.score), 0);
+  document.getElementById('stat-dox').textContent = doxRisk + '%';
+
+  document.getElementById('exposure-count').textContent = scanResults.length + ' found';
+  document.getElementById('scan-id').textContent = 'TW-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+  document.getElementById('scan-time').textContent = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  document.getElementById('report-meta').textContent = 'For: ' + document.getElementById('in-name').value + ' · ' + document.getElementById('in-city').value;
+
+  // CRITICAL: show results section FIRST so container has real dimensions, THEN render graph
+  document.getElementById('results').classList.add('active');
+  renderExposures();
+  // Use requestAnimationFrame to ensure layout has settled before measuring
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      renderGraph();
+      document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+}
+
+function renderExposures() {
+  const box = document.getElementById('exposures');
+  box.innerHTML = '';
+  scanResults.forEach((e, idx) => {
+    const div = document.createElement('div');
+    div.className = 'exposure';
+    div.innerHTML = `
+      <div class="exposure-head">
+        <div>
+          <div class="exposure-source">${e.source}</div>
+          <div class="exposure-attrs">${e.attrs.join(' · ')}</div>
+        </div>
+        <span class="risk-pill ${e.level}">${e.score} · ${e.level}</span>
+      </div>
+      <div class="exposure-reasoning">
+        <span class="ai-label">▸ AI reasoning · ${e.category}</span>
+        ${e.reasoning}
+      </div>
+      <div class="action-row">
+        <button class="action-btn ${e.removed ? 'done' : 'primary'}" data-idx="${idx}">
+          ${e.removed ? '✓ removal filed' : '▸ file removal'}
+        </button>
+        <button class="action-btn" data-idx="${idx}" data-action="ignore">
+          dismiss
+        </button>
+      </div>
+    `;
+    box.appendChild(div);
+  });
+
+  box.querySelectorAll('.action-btn').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      const idx = +ev.target.dataset.idx;
+      const action = ev.target.dataset.action;
+      if (action === 'ignore') {
+        scanResults.splice(idx, 1);
+      } else {
+        scanResults[idx].removed = true;
+      }
+      renderExposures();
+      renderGraph();
+    });
+  });
+}
+
+function renderGraph() {
+  const svg = d3.select('#graph');
+  svg.selectAll('*').remove();
+  const container = document.querySelector('.graph-container');
+  // Fallback dimensions if container not yet measured
+  const width = container.clientWidth || 600;
+  const height = container.clientHeight || 420;
+  svg.attr('viewBox', [0, 0, width, height])
+     .attr('preserveAspectRatio', 'xMidYMid meet')
+     .style('width', '100%')
+     .style('height', '100%');
+
+  // Build nodes & links: center = user, then attribute nodes, then source nodes
+  const userNode = { id: 'YOU', type: 'user' };
+  const attrsSet = new Set();
+  scanResults.forEach(e => e.attrs.forEach(a => attrsSet.add(a)));
+  const attrNodes = [...attrsSet].map(a => ({ id: a, type: 'attr' }));
+  const sourceNodes = scanResults.map(e => ({ id: e.source, type: 'source', level: e.level, score: e.score }));
+
+  const nodes = [userNode, ...attrNodes, ...sourceNodes];
+  const links = [];
+  // Link user to each attribute
+  attrNodes.forEach(a => links.push({ source: 'YOU', target: a.id, danger: false }));
+  // Link source to its attributes — flag dangerous if source is high-risk
+  scanResults.forEach(e => {
+    e.attrs.forEach(a => links.push({ source: e.source, target: a, danger: e.level === 'high' }));
+  });
+
+  const g = svg.append('g');
+  svg.call(d3.zoom().scaleExtent([0.5, 3]).on('zoom', (ev) => g.attr('transform', ev.transform)));
+
+  const link = g.append('g').selectAll('line').data(links).enter().append('line')
+    .attr('class', d => 'link' + (d.danger ? ' danger' : ''));
+
+  const node = g.append('g').selectAll('g').data(nodes).enter().append('g');
+
+  node.append('circle')
+    .attr('class', 'node-circle')
+    .attr('r', d => d.type === 'user' ? 16 : d.type === 'source' ? 9 : 5)
+    .attr('fill', d => {
+      if (d.type === 'user') return '#ff5a36';
+      if (d.type === 'source') {
+        if (d.level === 'high') return '#ff5a36';
+        if (d.level === 'med') return '#ffb84d';
+        return '#4ade80';
+      }
+      return '#3a3a44';
+    })
+    .attr('stroke', '#0a0a0c')
+    .attr('stroke-width', 2);
+
+  node.append('text')
+    .attr('class', d => 'node-label' + (d.type === 'attr' ? ' attr' : ''))
+    .attr('dy', d => d.type === 'user' ? 4 : -12)
+    .text(d => d.type === 'attr' ? d.id.replace(/_/g, ' ') : d.id);
+
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(links).id(d => d.id).distance(d => d.danger ? 50 : 70).strength(0.4))
+    .force('charge', d3.forceManyBody().strength(-180))
+    .force('center', d3.forceCenter(width / 2, height / 2))
+    .force('collide', d3.forceCollide().radius(d => d.type === 'user' ? 25 : 16))
+    .on('tick', () => {
+      link
+        .attr('x1', d => d.source.x).attr('y1', d => d.source.y)
+        .attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+      node.attr('transform', d => `translate(${d.x},${d.y})`);
+    });
+
+  node.call(d3.drag()
+    .on('start', (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+    .on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+}
+
+document.getElementById('scan-btn').addEventListener('click', startScan);
+</script>
+</body>
+</html>
